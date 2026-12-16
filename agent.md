@@ -1,14 +1,14 @@
 # agent.md — Engineering & Architecture Guide for AI Coding Agents
 
-This file provides repository context, conventions, and verification rules for AI agents working in `HackAudit` (`c:/work/Analyser`).
+This file provides repository context, conventions, and verification rules for AI agents working in `Analyser` (`c:/work/Analyser`).
 
 ---
 
 ## 1. Repository Overview
 
-- **Product:** HackAudit — AI-Era Hackathon Integrity & Verification Platform.
+- **Product:** Analyser — AI-Era Hackathon Integrity & Verification Platform.
 - **Stack:** Next.js 15 App Router, React 19, TypeScript (`strict: true`), Tailwind CSS v4 (`@tailwindcss/postcss`), Lucide React, Recharts.
-- **Persistence:** Zero external database. Client state is stored in `localStorage` (`hackaudit_teams_v1`, `hackaudit_config_v1`) and mirrored to `.data/repoguard-state.json` via `/api/state`.
+- **Persistence:** Zero external database. Client state is stored in `localStorage` (`analyser_teams_v1`, `analyser_config_v1`) and mirrored to `.data/analyser-state.json` via `/api/state`.
 
 ---
 

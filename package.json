@@ -1,8 +1,8 @@
 {
-  "name": "repoguard-ai",
+  "name": "analyser",
   "version": "1.0.0",
   "private": true,
-  "description": "RepoGuard AI - Hackathon Repo Auditor & Anti-Cheating Verification Platform",
+  "description": "Analyser - AI-Era Hackathon Integrity & Verification Platform",
   "scripts": {
     "dev": "next dev",
     "build": "next build",

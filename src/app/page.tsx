@@ -37,8 +37,8 @@ import {
   TeamInput,
 } from "@/lib/types";
 
-const LS_TEAMS_KEY = "hackaudit_teams_v1";
-const LS_CONFIG_KEY = "hackaudit_config_v1";
+const LS_TEAMS_KEY = "analyser_teams_v1";
+const LS_CONFIG_KEY = "analyser_config_v1";
 
 function createPendingTeam(input: TeamInput): TeamAuditResult {
   return {
@@ -110,7 +110,7 @@ export default function HomePage() {
   const abortControllerRef = useRef<AbortController | null>(null);
   const jsonImportRef = useRef<HTMLInputElement>(null);
 
-  // Hydrate from localStorage, fallback to server .data/repoguard-state.json
+  // Hydrate from localStorage, fallback to server .data/analyser-state.json
   useEffect(() => {
     let mounted = true;
     async function hydrate() {
@@ -118,9 +118,13 @@ export default function HomePage() {
       let loadedConfig: AuditConfig | null = null;
 
       try {
-        const lsConfig = localStorage.getItem(LS_CONFIG_KEY);
+        const lsConfig =
+          localStorage.getItem(LS_CONFIG_KEY) ??
+          localStorage.getItem("hackaudit_config_v1");
         if (lsConfig) loadedConfig = JSON.parse(lsConfig) as AuditConfig;
-        const lsTeams = localStorage.getItem(LS_TEAMS_KEY);
+        const lsTeams =
+          localStorage.getItem(LS_TEAMS_KEY) ??
+          localStorage.getItem("hackaudit_teams_v1");
         if (lsTeams) loadedTeams = JSON.parse(lsTeams) as TeamAuditResult[];
       } catch {
         // ignore storage parse error
@@ -477,7 +481,7 @@ export default function HomePage() {
     });
 
     const payload = {
-      platform: "HackAudit",
+      platform: "Analyser",
       exportedAt: new Date().toISOString(),
       config: {
         eventStartTime: config.eventStartTime,
@@ -575,7 +579,7 @@ export default function HomePage() {
               <div>
                 <div className="flex items-center gap-2">
                   <h1 className="text-base font-bold tracking-tight text-white sm:text-lg">
-                    HackAudit
+                    Analyser
                   </h1>
                   <span className="rounded-full border border-cyan-500/30 bg-cyan-500/10 px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-wider text-cyan-300">
                     AI-Era Integrity Control Room
@@ -681,6 +685,7 @@ export default function HomePage() {
 
           <ConfigDrawer
             config={config}
+            teamCount={teams.length}
             onChange={handleConfigChange}
             rateLimit={rateLimit}
             rateLimitLoading={rateLimitLoading}

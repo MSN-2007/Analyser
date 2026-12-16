@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 
 const DATA_DIR = path.join(process.cwd(), ".data");
-const STATE_FILE = path.join(DATA_DIR, "repoguard-state.json");
+const STATE_FILE = path.join(DATA_DIR, "analyser-state.json");
 
 export async function GET() {
   try {

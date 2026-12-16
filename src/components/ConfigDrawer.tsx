@@ -23,6 +23,7 @@ import {
 
 interface ConfigDrawerProps {
   config: AuditConfig;
+  teamCount: number;
   onChange: (next: AuditConfig) => void;
   rateLimit: RateLimitInfo | null;
   rateLimitLoading: boolean;
@@ -31,6 +32,7 @@ interface ConfigDrawerProps {
 
 export function ConfigDrawer({
   config,
+  teamCount,
   onChange,
   rateLimit,
   rateLimitLoading,
@@ -170,7 +172,9 @@ export function ConfigDrawer({
                 </button>
               </div>
               <p className="mt-1 text-[11px] text-slate-400">
-                Stored locally in browser. Required for 80+ teams (5,000 req/hr).
+                {teamCount > 0
+                  ? `Stored locally in browser. Unlocks 5,000 req/hr for your ${teamCount} queued team${teamCount === 1 ? "" : "s"}.`
+                  : "Stored locally in browser. Unlocks 5,000 req/hr for large multi-team batches."}
               </p>
             </div>
 

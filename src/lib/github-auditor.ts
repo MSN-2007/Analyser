@@ -32,7 +32,7 @@ function buildGitHubHeaders(token: string): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28",
-    "User-Agent": "RepoGuard-AI-Hackathon-Auditor",
+    "User-Agent": "Analyser-Hackathon-Auditor",
   };
   if (token) {
     headers.Authorization = `Bearer ${token}`;
@@ -130,7 +130,7 @@ export async function checkDeploymentHealth(
       redirect: "follow",
       signal: controller.signal,
       headers: {
-        "User-Agent": "RepoGuard-AI-HealthCheck/1.0",
+        "User-Agent": "Analyser-HealthCheck/1.0",
       },
       cache: "no-store",
     });

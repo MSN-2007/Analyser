@@ -97,7 +97,7 @@ export function PrintJudgeSheet({
       <div className="mb-4 flex items-end justify-between border-b-2 border-slate-900 pb-2">
         <div>
           <h1 className="text-xl font-bold">
-            HackAudit — Floor Mentor &amp; Judge Verification Sheet
+            Analyser — Floor Mentor &amp; Judge Verification Sheet
           </h1>
           <p className="text-xs text-slate-700">
             Mode:{" "}

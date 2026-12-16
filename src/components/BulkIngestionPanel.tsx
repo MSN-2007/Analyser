@@ -214,7 +214,10 @@ export function BulkIngestionPanel({
                 />
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] text-slate-400">
-                    {ingestFeedback ?? "Supports 80+ teams via 5 concurrent workers."}
+                    {ingestFeedback ??
+                      (teamCount > 0
+                        ? `${teamCount} participating team${teamCount === 1 ? "" : "s"} queued — processed via 5 concurrent workers.`
+                        : "Upload or paste any number of teams — processed via 5 concurrent workers.")}
                   </span>
                   <button
                     type="button"

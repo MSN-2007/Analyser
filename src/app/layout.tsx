@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "HackAudit — AI-Era Hackathon Integrity & Verification Platform",
+  title: "Analyser — AI-Era Hackathon Integrity & Verification Platform",
   description:
-    "Verify hackathon teams built from scratch during the event window with GitHub commit forensics, Commit #2 identity proof, AI-adjusted spike limits, and anti-commit-splitting detection.",
+    "Verify participating hackathon teams built from scratch during the event window with GitHub commit forensics, Commit #2 identity proof, AI-adjusted spike limits, and anti-commit-splitting detection.",
 };
 
 export default function RootLayout({

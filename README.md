@@ -1,6 +1,6 @@
-# HackAudit — AI-Era Hackathon Integrity & Verification Platform
+# Analyser — AI-Era Hackathon Integrity & Verification Platform
 
-**HackAudit** is a dark-mode hackathon repository auditing and triage platform built with **Next.js (App Router)**, **TypeScript**, **Tailwind CSS**, and **Recharts**. It helps hackathon organizers verify that ~80+ participating teams built their projects from scratch during the event window—even when AI coding assistants (Cursor, Copilot, Lovable, v0) are allowed.
+**Analyser** is a dark-mode hackathon repository auditing and triage platform built with **Next.js (App Router)**, **TypeScript**, **Tailwind CSS**, and **Recharts**. It helps hackathon organizers verify that any number of participating teams built their projects from scratch during the event window—even when AI coding assistants (Cursor, Copilot, Lovable, v0) are allowed.
 
 ---
 
@@ -45,10 +45,10 @@ src/
 │   │   │   └── single/route.ts   # Single-team audit & re-run endpoint
 │   │   ├── health-check/route.ts # Server-side deployed URL health check
 │   │   ├── rate-limit/route.ts   # Live GitHub REST API rate-limit status
-│   │   └── state/route.ts        # Local JSON persistence (.data/repoguard-state.json)
+│   │   └── state/route.ts        # Local JSON persistence (.data/analyser-state.json)
 │   ├── globals.css               # Dark slate theme + @media print judge sheet styles
 │   ├── layout.tsx                # Root metadata & dark layout
-│   └── page.tsx                  # Main HackAudit Control Room dashboard
+│   └── page.tsx                  # Main Analyser Control Room dashboard
 ├── components/
 │   ├── AuditTable.tsx            # Filterable/sortable triage table + Scripted Suspect filter
 │   ├── BulkIngestionPanel.tsx    # CSV drag-drop, Google Sheets paste, quick-add & batch runner
@@ -84,7 +84,7 @@ npm run dev
 Open [http://localhost:3000](http://localhost:3000). Click **Load Demo Dataset (15 Sample Teams)** to explore filtering, spike charts, temporal forensics, and exports immediately.
 
 ### Optional: GitHub Personal Access Token
-Unauthenticated GitHub API requests are capped at `60 req/hr`. To unlock `5,000 req/hr` for auditing 80+ teams:
+Unauthenticated GitHub API requests are capped at `60 req/hr`. To unlock `5,000 req/hr` when auditing larger team batches:
 - Paste a GitHub PAT directly in the **Configurable Event Rulebook** bar in the UI (stored in browser `localStorage`), **or**
 - Copy `.env.example` to `.env.local` and set `GITHUB_TOKEN=ghp_...`.
 
