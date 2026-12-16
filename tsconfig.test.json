@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "CommonJS",
+    "moduleResolution": "Node",
+    "esModuleInterop": true,
+    "strict": true,
+    "skipLibCheck": true,
+    "outDir": ".tmp-test-dist",
+    "rootDir": "src/lib"
+  },
+  "include": [
+    "src/lib/types.ts",
+    "src/lib/rules.ts",
+    "src/lib/csv.ts",
+    "src/lib/demo-data.ts",
+    "src/lib/format.ts",
+    "src/lib/__tests__/rules.test.ts"
+  ]
+}
