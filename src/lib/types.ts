@@ -150,6 +150,7 @@ export interface TeamAuditResult extends TeamInput {
   errorMessage?: string;
   auditedAt: string | null;
   override: JudgeOverride;
+  watched?: boolean;
 }
 
 export interface RateLimitInfo {

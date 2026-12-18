@@ -11,15 +11,30 @@ import {
   Eye,
   Filter,
   Loader2,
+  RotateCcw,
   RotateCw,
   Search,
+  ShieldBan,
+  ShieldCheck,
+  Star,
   XCircle,
 } from "lucide-react";
 import { FLAG_META, formatUtcTimestamp } from "@/lib/format";
 import { getEffectiveStatus } from "@/lib/rules";
-import { AuditStatus, SCRIPTED_COMMIT_FLAGS, TeamAuditResult } from "@/lib/types";
+import {
+  AuditStatus,
+  OverrideDecision,
+  SCRIPTED_COMMIT_FLAGS,
+  TeamAuditResult,
+} from "@/lib/types";
 
-type StatusFilter = "ALL" | "FLAGGED" | "SCRIPTED" | "WARNING" | "CLEAN";
+type StatusFilter =
+  | "ALL"
+  | "WATCHED"
+  | "FLAGGED"
+  | "SCRIPTED"
+  | "WARNING"
+  | "CLEAN";
 type SortField =
   | "status"
   | "temporalScore"
@@ -35,6 +50,9 @@ interface AuditTableProps {
   auditingTeamIds: Set<string>;
   onSelectTeam: (team: TeamAuditResult) => void;
   onRerunTeam: (team: TeamAuditResult) => void;
+  onToggleWatch: (teamId: string) => void;
+  onWatchIds: (teamIds: string[], watched: boolean) => void;
+  onQuickMark: (teamId: string, decision: OverrideDecision) => void;
 }
 
 const STATUS_RANK: Record<AuditStatus, number> = {
@@ -51,6 +69,9 @@ export function AuditTable({
   auditingTeamIds,
   onSelectTeam,
   onRerunTeam,
+  onToggleWatch,
+  onWatchIds,
+  onQuickMark,
 }: AuditTableProps) {
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("ALL");
   const [psFilter, setPsFilter] = useState<string>("ALL");
@@ -73,14 +94,16 @@ export function AuditTable({
     let scripted = 0;
     let warning = 0;
     let clean = 0;
+    let watched = 0;
     for (const t of teams) {
       const eff = getEffectiveStatus(t);
       if (eff === "FLAGGED") flagged += 1;
       else if (eff === "WARNING") warning += 1;
       else if (eff === "CLEAN") clean += 1;
       if (t.temporalAnalysis?.scriptedCommitSuspect) scripted += 1;
+      if (t.watched) watched += 1;
     }
-    return { all: teams.length, flagged, scripted, warning, clean };
+    return { all: teams.length, watched, flagged, scripted, warning, clean };
   }, [teams]);
 
   const filteredAndSorted = useMemo(() => {
@@ -88,7 +111,9 @@ export function AuditTable({
 
     const filtered = teams.filter((team) => {
       const eff = getEffectiveStatus(team);
-      if (statusFilter === "SCRIPTED") {
+      if (statusFilter === "WATCHED") {
+        if (!team.watched) return false;
+      } else if (statusFilter === "SCRIPTED") {
         if (!team.temporalAnalysis?.scriptedCommitSuspect) return false;
       } else if (statusFilter !== "ALL" && eff !== statusFilter) {
         return false;
@@ -239,6 +264,7 @@ export function AuditTable({
           {(
             [
               { key: "ALL", label: "All", count: statusCounts.all },
+              { key: "WATCHED", label: "Watched", count: statusCounts.watched },
               { key: "FLAGGED", label: "Flagged", count: statusCounts.flagged },
               {
                 key: "SCRIPTED",
@@ -261,15 +287,17 @@ export function AuditTable({
                 onClick={() => setStatusFilter(pill.key)}
                 className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition ${
                   active
-                    ? pill.key === "FLAGGED"
-                      ? "border-rose-500 bg-rose-500/20 text-rose-200"
-                      : pill.key === "SCRIPTED"
-                        ? "border-fuchsia-500 bg-fuchsia-500/20 text-fuchsia-200"
-                        : pill.key === "WARNING"
-                          ? "border-amber-500 bg-amber-500/20 text-amber-200"
-                          : pill.key === "CLEAN"
-                            ? "border-emerald-500 bg-emerald-500/20 text-emerald-200"
-                            : "border-cyan-500 bg-cyan-500/20 text-cyan-200"
+                    ? pill.key === "WATCHED"
+                      ? "border-amber-400 bg-amber-400/20 text-amber-200"
+                      : pill.key === "FLAGGED"
+                        ? "border-rose-500 bg-rose-500/20 text-rose-200"
+                        : pill.key === "SCRIPTED"
+                          ? "border-fuchsia-500 bg-fuchsia-500/20 text-fuchsia-200"
+                          : pill.key === "WARNING"
+                            ? "border-amber-500 bg-amber-500/20 text-amber-200"
+                            : pill.key === "CLEAN"
+                              ? "border-emerald-500 bg-emerald-500/20 text-emerald-200"
+                              : "border-cyan-500 bg-cyan-500/20 text-cyan-200"
                     : "border-[#334155] bg-[#0f172a] text-slate-300 hover:border-slate-500"
                 }`}
               >
@@ -282,8 +310,41 @@ export function AuditTable({
           })}
         </div>
 
-        {/* PS_ID Filter + Search */}
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        {/* PS_ID Filter + Search + Watchlist Helpers */}
+        <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          {filteredAndSorted.length > 0 && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  onWatchIds(
+                    filteredAndSorted.map((t) => t.id),
+                    true
+                  )
+                }
+                title="Add all currently filtered teams to Watchlist"
+                className="inline-flex items-center gap-1 rounded-lg border border-[#334155] bg-[#0f172a] px-2.5 py-1.5 text-[11px] font-medium text-amber-200 hover:border-amber-400/60"
+              >
+                <Star className="h-3 w-3 text-amber-400" />
+                Watch Visible
+              </button>
+              {statusCounts.watched > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onWatchIds(
+                      teams.map((t) => t.id),
+                      false
+                    )
+                  }
+                  title="Clear Watchlist"
+                  className="rounded-lg border border-[#334155] bg-[#0f172a] px-2 py-1.5 text-[11px] text-slate-400 hover:text-white"
+                >
+                  Clear Watch
+                </button>
+              )}
+            </div>
+          )}
           <div className="relative flex items-center">
             <Filter className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
             <select
@@ -320,6 +381,9 @@ export function AuditTable({
         <table className="w-full border-collapse text-left text-xs">
           <thead>
             <tr className="border-b border-[#334155] bg-[#0f172a]/70 text-[11px] uppercase tracking-wider text-slate-400">
+              <th className="w-10 px-3 py-3 text-center" title="Watchlist">
+                Watch
+              </th>
               <th className="px-4 py-3">
                 <button
                   type="button"
@@ -392,7 +456,7 @@ export function AuditTable({
             {filteredAndSorted.length === 0 ? (
               <tr>
                 <td
-                  colSpan={10}
+                  colSpan={11}
                   className="px-4 py-12 text-center text-sm text-slate-400"
                 >
                   {teams.length === 0
@@ -418,6 +482,35 @@ export function AuditTable({
                         : "hover:bg-slate-800/70"
                     }`}
                   >
+                    <td
+                      className="px-3 py-3 text-center align-middle"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onToggleWatch(team.id)}
+                        title={
+                          team.watched
+                            ? "Remove from Watchlist"
+                            : "Add to Watchlist"
+                        }
+                        aria-label={
+                          team.watched
+                            ? `Unwatch ${team.team_name}`
+                            : `Watch ${team.team_name}`
+                        }
+                        className={`rounded p-1 transition ${
+                          team.watched
+                            ? "text-amber-400 hover:bg-amber-400/10"
+                            : "text-slate-600 hover:bg-slate-800 hover:text-amber-300"
+                        }`}
+                      >
+                        <Star
+                          className={`h-4 w-4 ${team.watched ? "fill-amber-400" : ""}`}
+                        />
+                      </button>
+                    </td>
+
                     <td className="px-4 py-3 align-middle">
                       {renderStatusBadge(team)}
                     </td>
@@ -599,7 +692,56 @@ export function AuditTable({
                       className="px-4 py-3 text-right align-middle"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <div className="inline-flex items-center gap-1.5">
+                      <div className="inline-flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onQuickMark(
+                              team.id,
+                              team.override?.decision === "MANUALLY_CLEARED"
+                                ? "NONE"
+                                : "MANUALLY_CLEARED"
+                            )
+                          }
+                          title="Dynamically mark team as Clean (toggle)"
+                          className={`rounded-md border p-1.5 transition ${
+                            team.override?.decision === "MANUALLY_CLEARED"
+                              ? "border-emerald-500 bg-emerald-500/20 text-emerald-300"
+                              : "border-[#334155] bg-[#0f172a] text-slate-400 hover:border-emerald-500/50 hover:text-emerald-300"
+                          }`}
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onQuickMark(
+                              team.id,
+                              team.override?.decision === "CONFIRMED_DISQUALIFIED"
+                                ? "NONE"
+                                : "CONFIRMED_DISQUALIFIED"
+                            )
+                          }
+                          title="Dynamically mark team as Flagged / DQ (toggle)"
+                          className={`rounded-md border p-1.5 transition ${
+                            team.override?.decision === "CONFIRMED_DISQUALIFIED"
+                              ? "border-rose-500 bg-rose-500/20 text-rose-300"
+                              : "border-[#334155] bg-[#0f172a] text-slate-400 hover:border-rose-500/50 hover:text-rose-300"
+                          }`}
+                        >
+                          <ShieldBan className="h-3.5 w-3.5" />
+                        </button>
+                        {team.override?.decision &&
+                          team.override.decision !== "NONE" && (
+                            <button
+                              type="button"
+                              onClick={() => onQuickMark(team.id, "NONE")}
+                              title="Reset to automated verdict"
+                              className="rounded-md border border-[#334155] bg-[#0f172a] p-1.5 text-slate-400 hover:text-white"
+                            >
+                              <RotateCcw className="h-3.5 w-3.5" />
+                            </button>
+                          )}
                         <button
                           type="button"
                           onClick={() => onSelectTeam(team)}

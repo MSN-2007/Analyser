@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Upload,
 } from "lucide-react";
+import { AnalyticsCharts } from "@/components/AnalyticsCharts";
 import { AuditTable } from "@/components/AuditTable";
 import { BulkIngestionPanel } from "@/components/BulkIngestionPanel";
 import { ConfigDrawer } from "@/components/ConfigDrawer";
@@ -106,6 +107,11 @@ export default function HomePage() {
   const [printMode, setPrintMode] = useState<PrintMode>("FLAGGED_ONLY");
   const [showPrintMenu, setShowPrintMenu] = useState(false);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
+  const [autoRefreshSeconds, setAutoRefreshSeconds] = useState(0);
+  const [autoMonitorScope, setAutoMonitorScope] = useState<"WATCHED" | "ALL">(
+    "WATCHED"
+  );
+  const [lastMonitoredAt, setLastMonitoredAt] = useState<string | null>(null);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const jsonImportRef = useRef<HTMLInputElement>(null);
@@ -310,108 +316,120 @@ export default function HomePage() {
     setStatusBanner("Cleared all queued teams.");
   };
 
-  const runBatchForSubset = async (targetTeams: TeamAuditResult[]) => {
-    if (targetTeams.length === 0 || isAuditing) return;
+  const runBatchForSubset = useCallback(
+    async (targetTeams: TeamAuditResult[]) => {
+      if (targetTeams.length === 0 || isAuditing) return;
 
-    const targetIds = new Set(targetTeams.map((t) => t.id));
-    setIsAuditing(true);
-    setAuditProgress({ completed: 0, total: targetTeams.length });
-    setAuditingTeamIds(targetIds);
-    setStatusBanner(null);
+      const targetIds = new Set(targetTeams.map((t) => t.id));
+      setIsAuditing(true);
+      setAuditProgress({ completed: 0, total: targetTeams.length });
+      setAuditingTeamIds(targetIds);
+      setStatusBanner(null);
 
-    const controller = new AbortController();
-    abortControllerRef.current = controller;
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
 
-    try {
-      const res = await fetch("/api/audit/batch", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          teams: targetTeams.map((t) => ({
-            id: t.id,
-            team_name: t.team_name,
-            ps_id: t.ps_id,
-            repo_url: t.repo_url,
-            deployed_url: t.deployed_url,
-          })),
-          config,
-        }),
-      });
+      try {
+        const res = await fetch("/api/audit/batch", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            teams: targetTeams.map((t) => ({
+              id: t.id,
+              team_name: t.team_name,
+              ps_id: t.ps_id,
+              repo_url: t.repo_url,
+              deployed_url: t.deployed_url,
+            })),
+            config,
+          }),
+        });
 
-      if (!res.ok || !res.body) {
-        throw new Error(`Batch API failed with status ${res.status}`);
-      }
+        if (!res.ok || !res.body) {
+          throw new Error(`Batch API failed with status ${res.status}`);
+        }
 
-      const reader = res.body.getReader();
-      const decoder = new TextDecoder();
-      let buffer = "";
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
 
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split("\n");
-        buffer = lines.pop() ?? "";
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop() ?? "";
 
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          const event = JSON.parse(line) as AuditStreamEvent;
+          for (const line of lines) {
+            if (!line.trim()) continue;
+            const event = JSON.parse(line) as AuditStreamEvent;
 
-          if (event.rateLimit) setRateLimit(event.rateLimit);
+            if (event.rateLimit) setRateLimit(event.rateLimit);
 
-          if (event.type === "progress" && event.result) {
-            const incoming = event.result;
-            setAuditProgress({
-              completed: event.completed ?? 0,
-              total: event.total ?? targetTeams.length,
-            });
-            setAuditingTeamIds((prev) => {
-              const copy = new Set(prev);
-              copy.delete(incoming.id);
-              return copy;
-            });
-            setTeams((prev) => {
-              const replaced = prev.map((existing) =>
-                existing.id === incoming.id
-                  ? { ...incoming, override: existing.override }
-                  : existing
-              );
-              return applyCrossTeamDuplicateDetection(replaced);
-            });
-          } else if (event.type === "complete" && event.results) {
-            const resultMap = new Map(event.results.map((r) => [r.id, r]));
-            setTeams((prev) => {
-              const merged = prev.map((existing) => {
-                const updated = resultMap.get(existing.id);
-                return updated
-                  ? { ...updated, override: existing.override }
-                  : existing;
+            if (event.type === "progress" && event.result) {
+              const incoming = event.result;
+              setAuditProgress({
+                completed: event.completed ?? 0,
+                total: event.total ?? targetTeams.length,
               });
-              return applyCrossTeamDuplicateDetection(merged);
-            });
-            setStatusBanner(
-              `Batch audit completed across ${event.results.length} team(s).`
-            );
-          } else if (event.type === "error") {
-            setStatusBanner(event.message ?? "Batch audit error occurred.");
+              setAuditingTeamIds((prev) => {
+                const copy = new Set(prev);
+                copy.delete(incoming.id);
+                return copy;
+              });
+              setTeams((prev) => {
+                const replaced = prev.map((existing) =>
+                  existing.id === incoming.id
+                    ? {
+                        ...incoming,
+                        override: existing.override,
+                        watched: existing.watched,
+                      }
+                    : existing
+                );
+                return applyCrossTeamDuplicateDetection(replaced);
+              });
+            } else if (event.type === "complete" && event.results) {
+              const resultMap = new Map(event.results.map((r) => [r.id, r]));
+              setTeams((prev) => {
+                const merged = prev.map((existing) => {
+                  const updated = resultMap.get(existing.id);
+                  return updated
+                    ? {
+                        ...updated,
+                        override: existing.override,
+                        watched: existing.watched,
+                      }
+                    : existing;
+                });
+                return applyCrossTeamDuplicateDetection(merged);
+              });
+              setLastMonitoredAt(new Date().toISOString());
+              setStatusBanner(
+                `Batch audit completed across ${event.results.length} team(s).`
+              );
+            } else if (event.type === "error") {
+              setStatusBanner(event.message ?? "Batch audit error occurred.");
+            }
           }
         }
+      } catch (err) {
+        if ((err as Error)?.name === "AbortError") {
+          setStatusBanner("Batch audit stopped by organizer.");
+        } else {
+          setStatusBanner(
+            err instanceof Error ? err.message : "Batch audit failed."
+          );
+        }
+      } finally {
+        setIsAuditing(false);
+        setAuditingTeamIds(new Set());
+        abortControllerRef.current = null;
       }
-    } catch (err) {
-      if ((err as Error)?.name === "AbortError") {
-        setStatusBanner("Batch audit stopped by organizer.");
-      } else {
-        setStatusBanner(
-          err instanceof Error ? err.message : "Batch audit failed."
-        );
-      }
-    } finally {
-      setIsAuditing(false);
-      setAuditingTeamIds(new Set());
-      abortControllerRef.current = null;
-    }
-  };
+    },
+    [config, isAuditing]
+  );
 
   const handleRerunSingle = async (team: TeamAuditResult) => {
     setAuditingTeamIds((prev) => new Set(prev).add(team.id));
@@ -436,9 +454,12 @@ export default function HomePage() {
           rateLimit: RateLimitInfo | null;
         };
         if (data.rateLimit) setRateLimit(data.rateLimit);
+        setLastMonitoredAt(new Date().toISOString());
         setTeams((prev) => {
           const updated = prev.map((t) =>
-            t.id === team.id ? { ...data.result, override: t.override } : t
+            t.id === team.id
+              ? { ...data.result, override: t.override, watched: t.watched }
+              : t
           );
           return applyCrossTeamDuplicateDetection(updated);
         });
@@ -470,6 +491,36 @@ export default function HomePage() {
             }
           : t
       )
+    );
+  };
+
+  const handleQuickMark = (teamId: string, decision: OverrideDecision) => {
+    setTeams((prev) =>
+      prev.map((t) =>
+        t.id === teamId
+          ? {
+              ...t,
+              override: {
+                decision,
+                notes: t.override?.notes ?? "",
+                updatedAt: new Date().toISOString(),
+              },
+            }
+          : t
+      )
+    );
+  };
+
+  const handleToggleWatch = (teamId: string) => {
+    setTeams((prev) =>
+      prev.map((t) => (t.id === teamId ? { ...t, watched: !t.watched } : t))
+    );
+  };
+
+  const handleWatchIds = (teamIds: string[], watched: boolean) => {
+    const idSet = new Set(teamIds);
+    setTeams((prev) =>
+      prev.map((t) => (idSet.has(t.id) ? { ...t, watched } : t))
     );
   };
 
@@ -557,6 +608,11 @@ export default function HomePage() {
     [teams, selectedTeamId]
   );
 
+  const watchedTeams = useMemo(
+    () => teams.filter((t) => Boolean(t.watched)),
+    [teams]
+  );
+
   const flaggedOrPendingTeams = useMemo(
     () =>
       teams.filter((t) => {
@@ -565,6 +621,24 @@ export default function HomePage() {
       }),
     [teams]
   );
+
+  useEffect(() => {
+    if (autoRefreshSeconds <= 0 || isAuditing) return;
+    const target = autoMonitorScope === "WATCHED" ? watchedTeams : teams;
+    if (target.length === 0) return;
+
+    const id = setInterval(() => {
+      void runBatchForSubset(target);
+    }, autoRefreshSeconds * 1000);
+    return () => clearInterval(id);
+  }, [
+    autoRefreshSeconds,
+    autoMonitorScope,
+    isAuditing,
+    watchedTeams,
+    teams,
+    runBatchForSubset,
+  ]);
 
   return (
     <>
@@ -694,20 +768,32 @@ export default function HomePage() {
 
           <BulkIngestionPanel
             teamCount={teams.length}
+            watchedCount={watchedTeams.length}
             flaggedOrPendingCount={flaggedOrPendingTeams.length}
             isAuditing={isAuditing}
             auditProgress={auditProgress}
+            autoRefreshSeconds={autoRefreshSeconds}
+            autoMonitorScope={autoMonitorScope}
+            lastMonitoredAt={lastMonitoredAt}
             onAddTeams={handleAddTeams}
             onLoadDemo={handleLoadDemo}
             onRunAll={() => void runBatchForSubset(teams)}
+            onRunWatched={() => void runBatchForSubset(watchedTeams)}
             onRunFlaggedOrPending={() =>
               void runBatchForSubset(flaggedOrPendingTeams)
             }
+            onChangeAutoRefreshSeconds={setAutoRefreshSeconds}
+            onChangeAutoMonitorScope={setAutoMonitorScope}
             onCancelAudit={() => abortControllerRef.current?.abort()}
             onClearAll={handleClearAll}
           />
 
           <KpiCards teams={teams} />
+
+          <AnalyticsCharts
+            teams={teams}
+            onSelectTeam={(t) => setSelectedTeamId(t.id)}
+          />
 
           <AuditTable
             teams={teams}
@@ -715,6 +801,9 @@ export default function HomePage() {
             auditingTeamIds={auditingTeamIds}
             onSelectTeam={(t) => setSelectedTeamId(t.id)}
             onRerunTeam={(t) => void handleRerunSingle(t)}
+            onToggleWatch={handleToggleWatch}
+            onWatchIds={handleWatchIds}
+            onQuickMark={handleQuickMark}
           />
         </main>
 

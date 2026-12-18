@@ -2,9 +2,11 @@
 
 import React, { useRef, useState } from "react";
 import {
+  Eye,
   FileSpreadsheet,
   Play,
   Plus,
+  Radio,
   RotateCcw,
   Sparkles,
   Square,
@@ -16,26 +18,40 @@ import { TeamInput } from "@/lib/types";
 
 interface BulkIngestionPanelProps {
   teamCount: number;
+  watchedCount: number;
   flaggedOrPendingCount: number;
   isAuditing: boolean;
   auditProgress: { completed: number; total: number };
+  autoRefreshSeconds: number;
+  autoMonitorScope: "WATCHED" | "ALL";
+  lastMonitoredAt: string | null;
   onAddTeams: (inputs: TeamInput[]) => void;
   onLoadDemo: () => void;
   onRunAll: () => void;
+  onRunWatched: () => void;
   onRunFlaggedOrPending: () => void;
+  onChangeAutoRefreshSeconds: (seconds: number) => void;
+  onChangeAutoMonitorScope: (scope: "WATCHED" | "ALL") => void;
   onCancelAudit: () => void;
   onClearAll: () => void;
 }
 
 export function BulkIngestionPanel({
   teamCount,
+  watchedCount,
   flaggedOrPendingCount,
   isAuditing,
   auditProgress,
+  autoRefreshSeconds,
+  autoMonitorScope,
+  lastMonitoredAt,
   onAddTeams,
   onLoadDemo,
   onRunAll,
+  onRunWatched,
   onRunFlaggedOrPending,
+  onChangeAutoRefreshSeconds,
+  onChangeAutoMonitorScope,
   onCancelAudit,
   onClearAll,
 }: BulkIngestionPanelProps) {
@@ -326,8 +342,19 @@ export function BulkIngestionPanel({
                     className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
                   >
                     <Play className="h-3.5 w-3.5 fill-current" />
-                    Run Audit on All Teams
+                    Run All ({teamCount})
                   </button>
+                  {watchedCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={onRunWatched}
+                      title="Audit only repos in your Watchlist"
+                      className="inline-flex items-center gap-1 rounded-lg border border-amber-500/40 bg-amber-500/15 px-2.5 py-2 text-xs font-semibold text-amber-200 hover:bg-amber-500/25"
+                    >
+                      <Eye className="h-3.5 w-3.5" />
+                      Watchlist ({watchedCount})
+                    </button>
+                  )}
                   {flaggedOrPendingCount > 0 && (
                     <button
                       type="button"
@@ -349,6 +376,60 @@ export function BulkIngestionPanel({
                   <Square className="h-3.5 w-3.5 fill-current" />
                   Stop Batch Audit
                 </button>
+              )}
+            </div>
+
+            {/* Live Auto-Monitor Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#334155] bg-[#1e293b]/70 px-2.5 py-1.5 text-[11px]">
+              <div className="flex items-center gap-1.5 text-slate-300">
+                <Radio
+                  className={`h-3.5 w-3.5 ${
+                    autoRefreshSeconds > 0
+                      ? "animate-pulse text-emerald-400"
+                      : "text-slate-500"
+                  }`}
+                />
+                <span className="font-medium">Live Monitor:</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <select
+                  aria-label="Live monitor scope"
+                  value={autoMonitorScope}
+                  onChange={(e) =>
+                    onChangeAutoMonitorScope(
+                      e.target.value as "WATCHED" | "ALL"
+                    )
+                  }
+                  className="rounded border border-[#334155] bg-[#0f172a] px-1.5 py-0.5 text-[11px] text-slate-200 focus:border-cyan-500 focus:outline-none"
+                >
+                  <option value="WATCHED">
+                    Watched ({watchedCount})
+                  </option>
+                  <option value="ALL">All ({teamCount})</option>
+                </select>
+                <select
+                  aria-label="Live monitor interval"
+                  value={autoRefreshSeconds}
+                  onChange={(e) =>
+                    onChangeAutoRefreshSeconds(Number(e.target.value))
+                  }
+                  className="rounded border border-[#334155] bg-[#0f172a] px-1.5 py-0.5 font-mono text-[11px] text-slate-200 focus:border-cyan-500 focus:outline-none"
+                >
+                  <option value={0}>Off</option>
+                  <option value={30}>30s</option>
+                  <option value={60}>60s</option>
+                  <option value={300}>5m</option>
+                </select>
+              </div>
+              {lastMonitoredAt && (
+                <div className="w-full font-mono text-[10px] text-slate-400">
+                  Last run:{" "}
+                  {new Date(lastMonitoredAt).toLocaleTimeString([], {
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    second: "2-digit",
+                  })}
+                </div>
               )}
             </div>
           </div>
