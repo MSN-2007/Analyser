@@ -1,15 +1,15 @@
-# agent.md — Engineering & Architecture Guide for AI Coding Agents
+# agent.md — Engineering and Architecture Guide for Analyser
 
-This file provides repository context, conventions, and verification rules for AI agents working in `Analyser` (`c:/work/Analyser`).
+`Analyser` (`c:/work/Analyser`) audits hackathon GitHub repositories and deployed URLs to flag pre-built projects, forks, duplicate repos, and commit-splitting scripts.
 
 ---
 
 ## 1. Repository Overview
 
-- **Product:** Analyser — AI-Era Hackathon Integrity & Verification Platform.
+- **Product:** Analyser (AI-Era Hackathon Integrity & Verification Platform).
 - **Stack:** Next.js 15 App Router, React 19, TypeScript (`strict: true`), Tailwind CSS v4 (`@tailwindcss/postcss`), Lucide React, Recharts.
 - **Persistence:** Zero external database. Client state is stored in `localStorage` (`analyser_teams_v1`, `analyser_config_v1`, with legacy `hackaudit_*` keys) and mirrored to `.data/analyser-state.json` via `/api/state`.
-- **Team counts are dynamic.** Nothing in the logic, KPIs, table, or exports assumes a fixed roster. Every count is derived from the `teams` array (`teams.length`, `teams.filter(...)`, `flaggedOrPendingTeams`). The bundled demo is 15 teams across 4 PS_IDs purely for exploration; ingesting any number of teams `N` works the same way — see §8 for the real limits.
+- **Team counts are dynamic.** Nothing in the logic, KPIs, table, or exports assumes a fixed roster. Every count is derived from the `teams` array (`teams.length`, `teams.filter(...)`, `flaggedOrPendingTeams`). The bundled demo is 15 teams across 4 PS_IDs purely for exploration; ingesting any number of teams `N` works the same way (see §8 for the real limits).
 
 ---
 
@@ -40,23 +40,23 @@ This file provides repository context, conventions, and verification rules for A
 
 ## 3. End-to-End Data Flow
 
-1. **Ingest.** Teams arrive by CSV/TSV file upload, pasted rows, single quick-add, JSON import/export, or the demo dataset. `parseTeamsCsvOrTsv` (`src/lib/csv.ts`) maps `team_name, ps_id, repo_url, deployed_url` (header optional; rows with <3 columns skipped; missing `ps_id` becomes `UNASSIGNED`; `id` is generated client-side as `team-<timestamp>-<n>-<rand>`).
-2. **Client state.** `handleAddTeams` appends pending records and immediately runs `applyCrossTeamDuplicateDetection` so duplicates are flagged before any audit. Effects persist config+teams to `localStorage` and POST them to `/api/state` (debounced 500 ms). On boot, hydration prefers `localStorage` and falls back to `GET /api/state` (`.data/analyser-state.json`).
-3. **Audit request.** "Run Audit on All" or "Re-run (N)" calls `POST /api/audit/batch` with `{ teams: TeamInput[], config: AuditConfig }`. The route opens an NDJSON stream and processes teams with 5 concurrent workers via `runWithConcurrency`.
+1. **Ingestion:** Teams arrive by CSV/TSV file upload, pasted rows, single quick-add, JSON import/export, or the demo dataset. `parseTeamsCsvOrTsv` (`src/lib/csv.ts`) maps `team_name, ps_id, repo_url, deployed_url` (header optional; rows with <3 columns skipped; missing `ps_id` becomes `UNASSIGNED`; `id` is generated client-side as `team-<timestamp>-<n>-<rand>`).
+2. **Client state:** `handleAddTeams` appends pending records and immediately runs `applyCrossTeamDuplicateDetection` so duplicates are flagged before any audit. Effects persist config+teams to `localStorage` and POST them to `/api/state` (debounced 500 ms). On boot, hydration prefers `localStorage` and falls back to `GET /api/state` (`.data/analyser-state.json`).
+3. **Audit request:** Clicking "Run Audit on All" or "Re-run (N)" calls `POST /api/audit/batch` with `{ teams: TeamInput[], config: AuditConfig }`. The route opens an NDJSON stream and processes teams with 5 concurrent workers via `runWithConcurrency`.
 4. **Per-team pipeline (`auditSingleTeam`):**
    - Parse repo URL (accepts `github.com/owner/repo`, optional protocol, optional `.git`).
    - Start the deployment HTTP check (8 s timeout) immediately, in parallel with GitHub calls.
-   - `GET /repos/{owner}/{repo}` — 404/403 becomes `REPO_INACCESSIBLE` (403 with 0 remaining is labelled as rate-limit; add a PAT).
-   - In parallel: `/contributors?per_page=10`, `/events?per_page=100` (maps `PushEvent.created_at` + `payload.size` to commit SHAs), and paginated `/commits?per_page=100` (max 5 pages) reversed to chronological order.
+   - `GET /repos/{owner}/{repo}` returns repo metadata; 404/403 becomes `REPO_INACCESSIBLE` (403 with 0 remaining is labelled as rate-limit; add a PAT).
+   - Fetch `/contributors?per_page=10`, `/events?per_page=100` (maps `PushEvent.created_at` + `payload.size` to commit SHAs), and paginated `/commits?per_page=100` (max 5 pages) reversed to chronological order in parallel.
    - Fetch `/commits/{sha}` detail for the **first 120 commits** with 5-way concurrency; compute `sourceAdditions` (counted source files only) vs `totalAdditions`, `filesChanged`, `touchedFiles` (first 8), `pushTimestamp`/`pushBatchSize`.
-   - Run `evaluateCommitSpikes` → `MASSIVE_COMMIT_1`, `STRIKE_1_WARNING` / `FLAGGED_2_STRIKES`.
-   - Run `evaluateTemporalAndAntiBypass` → the four scripted-commit flags plus `temporalAnalysis` (score 0–100, `scriptedCommitSuspect`, burst/backdating/CV/alphabetical/rolling-window metrics).
-   - Commit #2 proof: require ≥2 commits; inspect Commit #2's added/modified/renamed `.md`/`.txt`/`LICENSE`/`LICENCE`/`README.md` files, fetch content at that SHA, and require both normalized `team_name` and `ps_id` to appear → else `INVALID_2ND_COMMIT`; <2 commits → `LESS_THAN_2_COMMITS`.
+   - Run `evaluateCommitSpikes` to check `MASSIVE_COMMIT_1` and `STRIKE_1_WARNING` / `FLAGGED_2_STRIKES`.
+   - Run `evaluateTemporalAndAntiBypass` to compute the four scripted-commit flags plus `temporalAnalysis` (score 0–100, `scriptedCommitSuspect`, burst/backdating/CV/alphabetical/rolling-window metrics).
+   - Verify Commit #2 proof: require ≥2 commits; inspect Commit #2's added/modified/renamed `.md`/`.txt`/`LICENSE`/`LICENCE`/`README.md` files, fetch content at that SHA, and require both normalized `team_name` and `ps_id` to appear (else `INVALID_2ND_COMMIT`; <2 commits sets `LESS_THAN_2_COMMITS`).
    - Add `CREATED_BEFORE_EVENT` (repo `created_at` before `eventStartTime`), `IS_FORK`, and `DEPLOYMENT_UNREACHABLE` when the deployment check fails.
-   - `classifyTeamStatus(flags, deployment)` → `FLAGGED` / `WARNING` / `CLEAN`.
+   - Classify status via `classifyTeamStatus(flags, deployment)` as `FLAGGED`, `WARNING`, or `CLEAN`.
    - Any thrown error is converted into a `FLAGGED` result with `REPO_INACCESSIBLE` + `errorMessage` (never a rejected promise).
-5. **Merge.** Each `progress` event replaces the matching team by `id`, preserves its `override`, and re-runs duplicate detection; the terminal `complete` event returns the full deduped result list (input order).
-6. **Output.** Table/KPIs/forensic drawer read the merged array. Exports use effective status and risk rank; print uses `PrintJudgeSheet` (`FLAGGED_ONLY` or `GROUPED_BY_PS`).
+5. **Stream merge:** Each `progress` event replaces the matching team by `id`, preserves its `override`, and re-runs duplicate detection; the terminal `complete` event returns the full deduped result list (input order).
+6. **Table and exports:** The table, KPIs, and forensic drawer read the merged array. Exports use effective status and risk rank, and print uses `PrintJudgeSheet` (`FLAGGED_ONLY` or `GROUPED_BY_PS`).
 
 ---
 
@@ -72,35 +72,34 @@ This file provides repository context, conventions, and verification rules for A
 
 ## 5. Using the Application (UI)
 
-1. `npm install && npm run dev`, open `http://localhost:3000`.
-2. Optional PAT: paste in the Configurable Event Rulebook bar (stored in browser `localStorage`) or set `GITHUB_TOKEN` in `.env.local` (copy `.env.example`). Unauthenticated GitHub is 60 req/hr; a PAT gives 5,000 req/hr.
-3. **Load Demo Dataset (15 Sample Teams)** to explore filters, spike charts, forensic drawer, and exports.
-4. Ingestion: drop `teams.csv`/`.tsv`/`.txt` or paste comma/tab-separated rows with a `team_name, ps_id, repo_url, deployed_url` header; or use the Single Team Quick-Add tab. "Add Rows" appends pending teams and runs duplicate detection.
-5. Run: **Run Audit on All Teams** (progress bar, Stop button), or **Re-run (N)** for pending/warning/flagged only. Click a row for the forensic drawer (timeline, Commit #2 snippet, overrides). Overrides: `Manually Cleared` / `Confirmed Disqualified` + notes.
-6. Export: JSON (full records + config + summary), CSV (24 columns, risk-prioritized), or Print/PDF judge sheet (flagged only, or all grouped by PS_ID). JSON import accepts an array or `{ teams, config }` and re-runs duplicate detection.
+1. Install dependencies with `npm install`, start the development server with `npm run dev`, and open `http://localhost:3000` in your browser.
+2. Add an optional PAT in the Configurable Event Rulebook bar (stored in browser `localStorage`) or set `GITHUB_TOKEN` in `.env.local` (copy `.env.example`). Unauthenticated GitHub is 60 req/hr; a PAT gives 5,000 req/hr.
+3. Click **Load Demo Dataset (15 Sample Teams)** to explore filters, spike charts, forensic drawer, and exports.
+4. For bulk ingestion, drop `teams.csv`/`.tsv`/`.txt` or paste comma/tab-separated rows with a `team_name, ps_id, repo_url, deployed_url` header, or use the Single Team Quick-Add tab. Clicking "Add Rows" appends pending teams and runs duplicate detection.
+5. Click **Run Audit on All Teams** (progress bar, Stop button), or **Re-run (N)** for pending/warning/flagged only. Click any row to open the forensic drawer (timeline, Commit #2 snippet, and overrides: `Manually Cleared` / `Confirmed Disqualified` + notes).
+6. Export JSON (full records + config + summary), CSV (24 columns, risk-prioritized), or a Print/PDF judge sheet (flagged only, or all grouped by PS_ID). JSON import accepts an array or `{ teams, config }` and re-runs duplicate detection.
 
 ---
 
 ## 6. Using the API from Another Agent
 
-Base: `http://localhost:3000` (or deployed origin). All routes are dynamic, JSON in/JSON out except batch (NDJSON).
+The server serves all endpoints from `http://localhost:3000` (or deployed origin). All routes are dynamic, JSON in/JSON out except batch (NDJSON).
 
-**`POST /api/audit/batch`** — body `{ teams: TeamInput[], config: AuditConfig }`.
-Streams newline-delimited JSON; each line is an `AuditStreamEvent`:
-- `start { type:"start", completed:0, total:N }`
-- `progress { type:"progress", completed, total, result: TeamAuditResult, rateLimit }` — one per finished team, completion order
-- `complete { type:"complete", completed, total, results: TeamAuditResult[], rateLimit }` — deduped, input order
-- `error { type:"error", message }`
+- **`POST /api/audit/batch`** accepts body `{ teams: TeamInput[], config: AuditConfig }` and streams newline-delimited JSON where each line is an `AuditStreamEvent`:
+  - `start { type:"start", completed:0, total:N }`
+  - `progress { type:"progress", completed, total, result: TeamAuditResult, rateLimit }` (one per finished team, completion order)
+  - `complete { type:"complete", completed, total, results: TeamAuditResult[], rateLimit }` (deduped, input order)
+  - `error { type:"error", message }`
 
-Client-side equivalent (already implemented in `src/app/page.tsx` → `runBatchForSubset`): read `res.body` with a `TextDecoder`, buffer partial lines, `JSON.parse` each line, replace teams by `id`, preserve `override`, re-run `applyCrossTeamDuplicateDetection`, then apply `complete.results`.
+  The client-side equivalent (already implemented in `src/app/page.tsx` via `runBatchForSubset`) reads `res.body` with a `TextDecoder`, buffers partial lines, runs `JSON.parse` on each line, replaces teams by `id`, preserves `override`, re-runs `applyCrossTeamDuplicateDetection`, and applies `complete.results`.
 
-**`POST /api/audit/single`** — body `{ team: TeamInput, config }` → `{ result, rateLimit }`; 400 if `team_name` or `repo_url` missing; 500 on unexpected failure. Result has `duplicateWith: []` and no dedupe — the caller must run `applyCrossTeamDuplicateDetection` over the full list.
+- **`POST /api/audit/single`** accepts body `{ team: TeamInput, config }` and returns `{ result, rateLimit }`, or `400` if `team_name` or `repo_url` is missing and `500` on unexpected failure. The result has `duplicateWith: []` and no dedupe, so the caller must run `applyCrossTeamDuplicateDetection` over the full list.
 
-**`POST /api/rate-limit`** — body `{ githubToken? }` → `{ rateLimit: { limit, remaining, resetAt, authenticated } | null, error? }`.
+- **`POST /api/rate-limit`** accepts body `{ githubToken? }` and returns `{ rateLimit: { limit, remaining, resetAt, authenticated } | null, error? }`.
 
-**`POST /api/health-check`** — body `{ url }` → `DeploymentCheck` (`statusCode`, `statusLabel`, `isLive`, `responseTimeMs`, `error`).
+- **`POST /api/health-check`** accepts body `{ url }` and returns `DeploymentCheck` (`statusCode`, `statusLabel`, `isLive`, `responseTimeMs`, `error`).
 
-**`GET` / `POST /api/state`** — GET returns `{ teams, config }` or `{ teams: null, config: null }` when no file; POST writes `{ config, teams }` to `.data/analyser-state.json` (returns `{ ok:true }`; failures still return 200 with `{ ok:false }`).
+- **`GET` / `POST /api/state`**: GET returns `{ teams, config }` or `{ teams: null, config: null }` when no file exists; POST writes `{ config, teams }` to `.data/analyser-state.json` and returns `{ ok:true }` (write failures still return HTTP 200 with `{ ok:false }`).
 
 Minimal batch smoke test:
 
@@ -118,9 +117,9 @@ curl -N -X POST http://localhost:3000/api/audit/batch \
 
 `config` must contain every `AuditConfig` key; `githubToken` may be empty (server falls back to `process.env.GITHUB_TOKEN`).
 
-### Recommended External-Agent Workflow (API → Shared State → UI)
+### Recommended External-Agent Workflow (API to Shared State to UI)
 
-If an external agent wants to run an audit headless and optionally let a human organizer inspect the results in the web UI:
+If an external agent wants to run an audit headless and let a human organizer inspect the results in the web UI:
 1. **Start server:** `npm run dev` (or `npm run build && npm run start`).
 2. **Check GitHub quota first:** `POST /api/rate-limit` with `{ "githubToken": "..." }` (ensure `remaining` covers `~(10 + avgCommitsInspected) * teamCount`).
 3. **Run batch audit:** `POST /api/audit/batch` with `{ teams, config }` and parse the final `complete` NDJSON event's `results` array (which already has `applyCrossTeamDuplicateDetection` applied).
@@ -129,11 +128,14 @@ If an external agent wants to run an audit headless and optionally let a human o
 
 ---
 
-## 7. Data Model (highlights)
+## 7. Data Model & Exports
 
-`TeamInput` = `{ id, team_name, ps_id, repo_url, deployed_url }`. `TeamAuditResult` adds: `status`, `flags`, `repoMetadata` (`createdAt`, `deltaFromEventMs`, `isFork`, `initialCommitSha`, `contributors`, `fullName`), `commits: CommitMetric[]` (1-based chronological; `sourceAdditions`, `totalAdditions`, `totalDeletions`, `filesChanged`, `touchedFiles`, `pushTimestamp`, `pushBatchSize`, `secondsSincePrev`, `isBurstCommit`, `isSpike`, `isMassiveFirst`), `totalCommits` (full history length, may exceed `commits.length` because details are capped at 120), `spikeCount`, `temporalAnalysis` (score, suspect, bursts, min/median intervals, max commits in push, backdated count, size CV, alphabetical run, max rolling lines, reasons), `secondCommitProof` (`checked`, `passed`, `matchedFile`, `candidateFiles`, `snippet`, `matchedTeamName`, `matchedPsId`, `reason`), `deployment`, `duplicateWith`, `errorMessage?`, `auditedAt`, `override`.
-
-CSV export columns (24): Risk Priority, Effective Status, PS_ID, Team Name, Scripted-Commit Suspect, Temporal Anomaly Score, Automated Status, Override Decision, Judge Notes, Repo URL, Repo Created At (UTC), Is Fork, Total Commits, Code Spikes, Max Rolling Window Lines, Commit #2 Proof, Commit #2 File, Deployed URL, Deployment Status, Response Time (ms), Active Flags, Temporal Reasons, Duplicate With, Audited At. Sort: risk rank → temporal score desc → PS_ID → team name. JSON export wraps `{ platform:"Analyser", exportedAt, config, summary:{total,clean,warning,flagged,scriptedCommitSuspects}, teams }`, sorted by risk rank then PS_ID.
+- `TeamInput` = `{ id, team_name, ps_id, repo_url, deployed_url }`.
+- `TeamAuditResult` adds: `status`, `flags`, `repoMetadata` (`createdAt`, `deltaFromEventMs`, `isFork`, `initialCommitSha`, `contributors`, `fullName`), `commits: CommitMetric[]`, `totalCommits` (full history length, may exceed `commits.length` because details are capped at 120), `spikeCount`, `temporalAnalysis`, `secondCommitProof` (`checked`, `passed`, `matchedFile`, `candidateFiles`, `snippet`, `matchedTeamName`, `matchedPsId`, `reason`), `deployment`, `duplicateWith`, `errorMessage?`, `auditedAt`, and `override`.
+- `CommitMetric` entries are 1-based chronological and include `sourceAdditions`, `totalAdditions`, `totalDeletions`, `filesChanged`, `touchedFiles`, `pushTimestamp`, `pushBatchSize`, `secondsSincePrev`, `isBurstCommit`, `isSpike`, and `isMassiveFirst`.
+- `temporalAnalysis` stores score, suspect, bursts, min/median intervals, max commits in push, backdated count, size CV, alphabetical run, max rolling lines, and reasons.
+- CSV export columns (24): Risk Priority, Effective Status, PS_ID, Team Name, Scripted-Commit Suspect, Temporal Anomaly Score, Automated Status, Override Decision, Judge Notes, Repo URL, Repo Created At (UTC), Is Fork, Total Commits, Code Spikes, Max Rolling Window Lines, Commit #2 Proof, Commit #2 File, Deployed URL, Deployment Status, Response Time (ms), Active Flags, Temporal Reasons, Duplicate With, Audited At. Sort order is risk rank, then temporal score desc, then PS_ID, then team name.
+- JSON export wraps `{ platform:"Analyser", exportedAt, config, summary:{total,clean,warning,flagged,scriptedCommitSuspects}, teams }`, sorted by risk rank then PS_ID.
 
 ### Flag & Status Reference
 
@@ -141,7 +143,7 @@ Status precedence in `classifyTeamStatus` (`src/lib/rules.ts`):
 - `FLAGGED`: any flag in `HARD_FLAGS` is present.
 - `WARNING`: no hard flags, but `STRIKE_1_WARNING`, `DEPLOYMENT_UNREACHABLE`, or `!deployment.isLive`.
 - `CLEAN`: no hard flags, no warning flags, and `deployment.isLive === true`.
-- Organizer override (`getEffectiveStatus`): `MANUALLY_CLEARED` → `CLEAN`; `CONFIRMED_DISQUALIFIED` → `FLAGGED`; `NONE` → automated `status`.
+- Organizer override (`getEffectiveStatus`): `MANUALLY_CLEARED` maps to `CLEAN`; `CONFIRMED_DISQUALIFIED` maps to `FLAGGED`; `NONE` uses automated `status`.
 
 | Flag | Severity | Scripted? | Trigger Condition |
 | --- | --- | --- | --- |
@@ -171,7 +173,7 @@ Status precedence in `classifyTeamStatus` (`src/lib/rules.ts`):
 - **No caching/queue:** every Run re-hits GitHub. There is no server-side persistence of audit results beyond `.data/analyser-state.json` and browser `localStorage`; tabs/clients overwrite the same file (last write wins).
 - **Token handling:** the PAT lives in `localStorage` and is sent in the request body to the server; `resolveGitHubToken` prefers the config token, then `process.env.GITHUB_TOKEN`. Never commit `.env.local`; treat browser profiles and shared machines as exposed.
 - **Persistence quota:** `localStorage` writes are wrapped in try/catch and quota failures are silently ignored; use JSON export/import for backups of large rosters.
-- **Empty/edge repos:** empty repo returns 409 from `/commits` → treated as no commits; 404/private/403 → `REPO_INACCESSIBLE`; invalid URLs short-circuit with `REPO_INACCESSIBLE`.
+- **Empty/edge repos:** empty repo returns 409 from `/commits` (treated as no commits); 404/private/403 maps to `REPO_INACCESSIBLE`; invalid URLs short-circuit with `REPO_INACCESSIBLE`.
 - **Deployment check:** single GET with redirect following and 8 s timeout; slow-but-live apps may time out and produce `DEPLOYMENT_UNREACHABLE`.
 - **Config re-evaluation does not re-run dedupe** and does not recompute Commit #2 proof or deployment; it only re-runs spikes + temporal logic on cached data.
 
