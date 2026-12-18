@@ -9,7 +9,7 @@ This file provides repository context, conventions, and verification rules for A
 - **Product:** Analyser — AI-Era Hackathon Integrity & Verification Platform.
 - **Stack:** Next.js 15 App Router, React 19, TypeScript (`strict: true`), Tailwind CSS v4 (`@tailwindcss/postcss`), Lucide React, Recharts.
 - **Persistence:** Zero external database. Client state is stored in `localStorage` (`analyser_teams_v1`, `analyser_config_v1`, with legacy `hackaudit_*` keys) and mirrored to `.data/analyser-state.json` via `/api/state`.
-- **Team counts are dynamic.** Nothing in the logic, KPIs, table, or exports assumes a fixed roster. Every count is derived from the `teams` array (`teams.length`, `teams.filter(...)`, `flaggedOrPendingTeams`). The bundled demo is 15 teams across 4 PS_IDs purely for exploration; ingesting 80+ (or any N) works the same way — see §9 for the real limits.
+- **Team counts are dynamic.** Nothing in the logic, KPIs, table, or exports assumes a fixed roster. Every count is derived from the `teams` array (`teams.length`, `teams.filter(...)`, `flaggedOrPendingTeams`). The bundled demo is 15 teams across 4 PS_IDs purely for exploration; ingesting any number of teams `N` works the same way — see §8 for the real limits.
 
 ---
 
@@ -118,6 +118,15 @@ curl -N -X POST http://localhost:3000/api/audit/batch \
 
 `config` must contain every `AuditConfig` key; `githubToken` may be empty (server falls back to `process.env.GITHUB_TOKEN`).
 
+### Recommended External-Agent Workflow (API → Shared State → UI)
+
+If an external agent wants to run an audit headless and optionally let a human organizer inspect the results in the web UI:
+1. **Start server:** `npm run dev` (or `npm run build && npm run start`).
+2. **Check GitHub quota first:** `POST /api/rate-limit` with `{ "githubToken": "..." }` (ensure `remaining` covers `~(10 + avgCommitsInspected) * teamCount`).
+3. **Run batch audit:** `POST /api/audit/batch` with `{ teams, config }` and parse the final `complete` NDJSON event's `results` array (which already has `applyCrossTeamDuplicateDetection` applied).
+4. **Persist for UI (optional):** `POST /api/state` with `{ config, teams: results }` so opening `http://localhost:3000` in a browser with empty `localStorage` loads the audited roster from `.data/analyser-state.json`.
+5. **Triage:** Filter `results` by `status === "FLAGGED"`, `temporalAnalysis.scriptedCommitSuspect === true`, or `status === "WARNING"`, and inspect `flags`, `secondCommitProof`, `deployment`, and `temporalAnalysis.summaryReasons`.
+
 ---
 
 ## 7. Data Model (highlights)
@@ -158,7 +167,7 @@ Status precedence in `classifyTeamStatus` (`src/lib/rules.ts`):
 ## 8. Known Limits & Gotchas
 
 - **Commit history cap:** `/commits` is paginated to 5 pages (≤500 commits); commit *details* are fetched for only the first 120 commits. `totalCommits` reflects full fetched history while `commits` may be shorter. Very active repos lose the earliest history and post-120 commit detail.
-- **Rate limits:** 5 concurrent workers per audit; unauthenticated 60 req/hr, PAT 5,000/hr. Each team costs roughly 1 repo + up to 5 commit pages + 1 events + 1 contributors + up to 120 commit details + doc-content fetches. 80+ teams without a PAT will hit limits and produce `REPO_INACCESSIBLE`/403 results; the UI shows remaining quota via `/api/rate-limit`.
+- **Rate limits:** 5 concurrent workers per audit; unauthenticated 60 req/hr, PAT 5,000/hr. Each team costs roughly 1 repo + up to 5 commit pages + 1 events + 1 contributors + up to 120 commit details + doc-content fetches. Large multi-team batches without a PAT will hit limits and produce `REPO_INACCESSIBLE`/403 results; the UI shows remaining quota via `/api/rate-limit`.
 - **No caching/queue:** every Run re-hits GitHub. There is no server-side persistence of audit results beyond `.data/analyser-state.json` and browser `localStorage`; tabs/clients overwrite the same file (last write wins).
 - **Token handling:** the PAT lives in `localStorage` and is sent in the request body to the server; `resolveGitHubToken` prefers the config token, then `process.env.GITHUB_TOKEN`. Never commit `.env.local`; treat browser profiles and shared machines as exposed.
 - **Persistence quota:** `localStorage` writes are wrapped in try/catch and quota failures are silently ignored; use JSON export/import for backups of large rosters.
