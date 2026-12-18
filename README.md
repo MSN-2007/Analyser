@@ -108,6 +108,15 @@ NeuralPulse,PS-AI-01,https://github.com/neuralpulse-hack/triage-copilot,https://
 | `npm test` | Compile `src/lib` via `tsconfig.test.json` and run `node --test` |
 | `npx tsc --noEmit` | Run strict TypeScript typecheck |
 
+If `npm run ...` reports that `node` is not recognized (some Windows shells launch npm scripts with `cmd.exe`, which may not have Node on `PATH`), run the same commands directly:
+
+```bash
+node ./node_modules/next/dist/bin/next dev
+node ./node_modules/next/dist/bin/next build
+node ./node_modules/next/dist/bin/next start
+node ./node_modules/typescript/bin/tsc -p tsconfig.test.json && node --test .tmp-test-dist/__tests__/rules.test.js
+```
+
 ---
 
 ## License
